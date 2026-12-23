@@ -1,0 +1,17 @@
+/* Neon Night Market GP page shell: the game itself is one 1280x800 canvas,
+   scaled to fit the window while keeping its 8:5 shape. */
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; height: 100%; }
+body {
+  background: radial-gradient(1200px 700px at 50% 18%, #2b1454 0%, #150a33 55%, #0a0520 100%);
+  display: flex; align-items: center; justify-content: center;
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  overflow: hidden;
+}
+#stage { position: relative; line-height: 0; }
+#game {
+  width: min(100vw, 160vh); height: auto; aspect-ratio: 8 / 5;
+  border-radius: 10px; box-shadow: 0 24px 80px rgba(0,0,0,.65), 0 0 0 2px rgba(255,92,168,.35), 0 0 42px rgba(255,92,168,.22);
+  background: #150a33; cursor: pointer; touch-action: none;
+}
+#fallback { display: none; }
