@@ -1,8 +1,8 @@
 // Neon Night Market GP — race simulation and input.
-// You start 8th on the grid under the gantry, rev for a perfect start, then
-// chase seven rivals through three laps of lantern-lit market streets:
-// drift for boost, grab ? boxes for chili boosts, bubble shields and banana
-// peels, collect coins, and cross the finish first.
+// You start 12th on the grid under the gantry, rev for a perfect start,
+// then chase eleven rivals through three laps on one of four Lantern Cup
+// circuits: drift for boost and heat, slipstream for speed, grab ? boxes
+// for eight items, collect coins, earn medals, and cross the finish first.
 (function (global) {
   'use strict';
 
@@ -12,12 +12,7 @@
   var OFFROAD_DECEL = -6800, OFFROAD_LIMIT = 3600;
   var CENTRIFUGAL = 0.30, STEER_RATE = 2.15;
 
-  var KART_COLORS = [
-    { body: '#ff5ca8', helmet: '#ffffff' },
-    { body: '#54c8ff', helmet: '#ffd166' },
-    { body: '#ffd166', helmet: '#ff5ca8' },
-    { body: '#2ee6a8', helmet: '#ffffff' }
-  ];
+  var KART_COLORS = L.KARTS;
   var RIVALS = [
     { name: 'Momo', color: '#ff8a5c', helmet: '#ffffff' },
     { name: 'Yuzu', color: '#ffd93b', helmet: '#c2185b' },
@@ -25,15 +20,17 @@
     { name: 'Taro', color: '#54c8ff', helmet: '#123a6e' },
     { name: 'Suki', color: '#ff5ca8', helmet: '#7df9ff' },
     { name: 'Bao', color: '#2ee6a8', helmet: '#7a4d00' },
-    { name: 'Ren', color: '#7df9ff', helmet: '#ff8a5c' }
+    { name: 'Ren', color: '#7df9ff', helmet: '#ff8a5c' },
+    { name: 'Pip', color: '#ff2e4d', helmet: '#ffffff' },
+    { name: 'Noa', color: '#a8ffcb', helmet: '#123a6e' },
+    { name: 'Jun', color: '#ffb3d9', helmet: '#7a4d00' },
+    { name: 'Aki', color: '#8ecbff', helmet: '#c2185b' }
   ];
-  var SKILLS = [0.930, 0.915, 0.900, 0.885, 0.870, 0.855, 0.840];
-  var GRID = [
-    { dz: 5100, x: -0.5 },
-    { dz: 3900, x: -0.5 }, { dz: 3900, x: 0.5 },
-    { dz: 2700, x: -0.5 }, { dz: 2700, x: 0.5 },
-    { dz: 1500, x: -0.5 }, { dz: 1500, x: 0.5 }
-  ];
+  var SKILLS = [0.938, 0.926, 0.914, 0.902, 0.890, 0.878, 0.866, 0.854, 0.842, 0.830, 0.818];
+  var GRID = [];
+  for (var gi = 0; gi < 11; gi++) {
+    GRID.push({ dz: 1500 + Math.floor((10 - gi) / 2) * 1200, x: gi % 2 ? 0.5 : -0.5 });
+  }
 
   var params = new URLSearchParams(global.location ? global.location.search : '');
   var seed = params.get('seed') || 'night-market-gp';
@@ -41,13 +38,15 @@
 
   var G = {
     state: 'title', time: 0, track: T.buildTrack(),
-    racers: [], player: null, standings: [], position: 8, lap: 1,
+    racers: [], player: null, standings: [], position: 12, lap: 1,
     raceTime: 0, lapTime: 0, lapStart: 0, bestLap: null,
     coins: 0, itemsUsed: 0, spins: 0, combo: 0, comboTimer: 0,
     banner: null, toast: null, particles: [],
     skyOffset: 0, cameraZ: 0, playerX: 0, cameraDepth: 0.84,
     countdown: 0, rev: 0, demoZ: 0,
     kartColors: KART_COLORS, colorChoice: 0, difficulty: 'casual',
+    mode: 'cup', trackChoice: 0, cupRace: 0, cupPoints: {}, cupDone: false,
+    stats: null, medals: [], newMedals: [], slipTimer: 0, inkTime: 0,
     keys: { up: false, down: false, left: false, right: false, drift: false },
     mouseSteer: 0, maxSpeed: MAX_SPEED, frozen: false,
     boxes: [], coinsList: [], peels: [],
@@ -61,12 +60,31 @@
       progress: 0, x: 0, speed: 0, skill: 1, finishTime: null, item: null,
       boostTime: 0, boostTier: 0, shieldTime: 0, spinTime: 0, spinAngle: 0,
       drifting: false, driftTime: 0, driftDir: 0, steerVisual: 0, offroad: false,
-      aiOffset: 0, aiPhase: 0, aiBoostCd: 0, peelCd: 0, wheelspinTime: 0, closeArmed: true
+      aiOffset: 0, aiPhase: 0, aiBoostCd: 0, peelCd: 0, wheelspinTime: 0, closeArmed: true,
+      magnetTime: 0, starTime: 0, slowTime: 0, heat: 0, itemCd: 0
     };
   }
 
+  function loadMedals() {
+    try {
+      var raw = global.localStorage && global.localStorage.getItem('nm-medals');
+      G.medals = raw ? JSON.parse(raw) : [];
+    } catch (e) { G.medals = []; }
+  }
+  function saveMedals() {
+    try {
+      if (global.localStorage) global.localStorage.setItem('nm-medals', JSON.stringify(G.medals));
+    } catch (e) { /* private mode: medals live for the session */ }
+  }
+  function freshStats() {
+    return { perfectStart: false, position: 12, superDrifts: 0, coins: 0,
+      bestCombo: 0, peelHits: 0, slipstreams: 0, itemsUsed: 0, spins: 0,
+      worstPosition: 12, cupWon: false };
+  }
+
   function resetRace() {
-    G.rng = NM.makeRng(seed);
+    G.rng = NM.makeRng(seed + '-' + G.trackChoice + '-' + G.cupRace);
+    G.track = T.buildTrack(G.mode === 'cup' ? G.cupRace : G.trackChoice);
     var choice = KART_COLORS[G.colorChoice];
     G.player = makeRacer('You', choice.body, choice.helmet, 1, true);
     G.player.x = 0;
@@ -90,6 +108,7 @@
     G.coins = 0; G.itemsUsed = 0; G.spins = 0; G.combo = 0; G.comboTimer = 0;
     G.banner = null; G.toast = null; G.particles = [];
     G.lap = 1; G.rev = 0; G.lastBeep = 99; G.resultTimer = 0;
+    G.stats = freshStats(); G.newMedals = []; G.slipTimer = 0; G.inkTime = 0;
     updateDerived();
     syncCamera();
   }
@@ -143,6 +162,9 @@
 
   function startRace() {
     A.unlock(); A.click();
+    if (G.mode === 'cup' && (G.state === 'title' || G.cupDone)) {
+      G.cupRace = 0; G.cupPoints = {}; G.cupDone = false;
+    }
     resetRace();
     G.state = 'countdown';
     G.countdown = 3.35;
@@ -164,10 +186,41 @@
     } else if (item === 'peel') {
       G.peels.push({ progress: p.progress - 700, x: p.x, owner: p, born: G.raceTime });
       A.drop(); showToast('🍌 Peel dropped!');
+    } else if (item === 'rocket') {
+      p.boostTime = 3.2; p.boostTier = 2;
+      A.boost(); showToast('🚀 Rocket Rush!');
+      burst(R.W / 2, R.H - 120, ['#54c8ff', '#ffffff', '#ff5ca8'], 30, 320, 7);
+    } else if (item === 'magnet') {
+      p.magnetTime = 8;
+      A.pickup(); showToast('🧲 Coin Magnet on!');
+    } else if (item === 'ink') {
+      var ahead = null;
+      G.racers.forEach(function (r) {
+        if (r !== p && r.progress > p.progress && (!ahead || r.progress < ahead.progress)) ahead = r;
+      });
+      if (ahead && ahead.shieldTime <= 0 && ahead.starTime <= 0) {
+        ahead.slowTime = 2.6;
+        showToast('🦑 Ink splat on ' + ahead.name + '!');
+      } else showToast('🦑 Ink splashed — nobody ahead!');
+      A.drop();
+    } else if (item === 'bolt') {
+      var zapped = 0;
+      G.racers.forEach(function (r) {
+        if (r !== p && r.progress > p.progress && r.shieldTime <= 0 && r.starTime <= 0) {
+          r.slowTime = Math.max(r.slowTime, 1.8); zapped++;
+        }
+      });
+      A.crash(); showToast('⚡ Lantern Bolt zapped ' + zapped + ' karts!');
+      burst(R.W / 2, 220, ['#ffd166', '#ffffff', '#7df9ff'], 36, 380, 6);
+    } else if (item === 'star') {
+      p.starTime = 5; p.boostTime = Math.max(p.boostTime, 5); p.boostTier = 2;
+      A.fanfare(); showToast('⭐ Lucky Star — invincible!');
     }
+    G.stats.itemsUsed = G.itemsUsed;
   }
 
   function spinRacer(racer) {
+    if (racer.starTime > 0) return;
     racer.spinTime = 1.15;
     racer.speed *= 0.32;
     racer.drifting = false; racer.driftTime = 0;
@@ -198,7 +251,8 @@
       p.speed += DECEL * 2.2 * dt;
       if (p.spinTime <= 0) p.spinAngle = 0;
     } else {
-      var dx = dt * STEER_RATE * Math.min(1, Math.abs(speedPercent) + 0.18);
+      var kart = KART_COLORS[G.colorChoice];
+      var dx = dt * STEER_RATE * kart.steer * Math.min(1, Math.abs(speedPercent) + 0.18);
       p.x += dx * steer * (p.speed < 0 ? -1 : 1);
       var seg = T.findSegment(G.track.segments, p.progress + R.CAMERA_HEIGHT * G.cameraDepth);
       p.x -= dx * speedPercent * seg.curve * CENTRIFUGAL;
@@ -208,6 +262,7 @@
       if (wantDrift) {
         if (!p.drifting) { p.drifting = true; p.driftDir = steer > 0 ? 1 : -1; p.driftTime = 0; }
         p.driftTime += dt;
+        p.heat = Math.min(1, p.heat + dt * 0.34);
         p.x += p.driftDir * dt * 0.85;
         p.speed -= 620 * dt;
         if (G.rng.chance(0.75)) {
@@ -223,17 +278,22 @@
         var tier = L.driftTier(p.driftTime);
         p.drifting = false;
         if (tier > 0) {
-          p.boostTime = Math.max(p.boostTime, tier === 2 ? 1.5 : 0.9);
+          var heatBonus = p.heat >= 0.85 ? 0.7 : p.heat >= 0.5 ? 0.35 : 0;
+          p.boostTime = Math.max(p.boostTime, (tier === 2 ? 1.5 : 0.9) + heatBonus);
           p.boostTier = tier;
+          if (tier === 2) G.stats.superDrifts++;
           A.boost();
           showToast(tier === 2 ? '💙 Super drift boost!' : '🔥 Drift boost!');
         }
         p.driftTime = 0;
+        p.heat *= 0.35;
       }
 
-      var maxEff = MAX_SPEED * (p.boostTime > 0 ? 1.42 : 1);
+      if (!p.drifting) p.heat = Math.max(0, p.heat - dt * 0.12);
+      var maxEff = MAX_SPEED * kart.speed * (p.boostTime > 0 ? 1.42 : 1);
+      if (p.slowTime > 0) { p.slowTime -= dt; maxEff = Math.min(maxEff, MAX_SPEED * 0.55); }
       if (p.wheelspinTime > 0) { p.wheelspinTime -= dt; maxEff = Math.min(maxEff, MAX_SPEED * 0.42); }
-      if (G.keys.up) p.speed += ACCEL * (p.boostTime > 0 ? 1.7 : 1) * dt;
+      if (G.keys.up) p.speed += ACCEL * kart.accel * (p.boostTime > 0 ? 1.7 : 1) * dt;
       else if (G.keys.down) p.speed += (p.speed > 300 ? BRAKE : -1400) * dt;
       else p.speed += DECEL * dt;
       if (p.boostTime > 0) {
@@ -255,6 +315,27 @@
       }
     }
     if (p.shieldTime > 0) p.shieldTime -= dt;
+    if (p.magnetTime > 0) p.magnetTime -= dt;
+    if (p.starTime > 0) p.starTime -= dt;
+    // slipstream: tuck in behind a rival to charge a speed burst
+    var drafting = false;
+    if (G.state === 'race' && p.speed > MAX_SPEED * 0.55 && p.spinTime <= 0) {
+      for (var si = 0; si < G.racers.length; si++) {
+        var sr = G.racers[si];
+        var sdz = sr.progress - p.progress;
+        if (sr !== p && sdz > 500 && sdz < 2400 && Math.abs(sr.x - p.x) < 0.34) { drafting = true; break; }
+      }
+    }
+    if (drafting) {
+      G.slipTimer += dt;
+      p.speed += 1500 * dt;
+      if (G.slipTimer >= 1.4) {
+        G.slipTimer = 0;
+        G.stats.slipstreams++;
+        p.boostTime = Math.max(p.boostTime, 1.1); p.boostTier = Math.max(p.boostTier, 1);
+        A.boost(); showToast('🌬 Slipstream burst!');
+      }
+    } else G.slipTimer = Math.max(0, G.slipTimer - dt * 2);
     var prevProgress = p.progress;
     p.progress += p.speed * dt;
     G.skyOffset += T.findSegment(G.track.segments, p.progress).curve * speedPercent * dt * 900;
@@ -272,6 +353,7 @@
     }
     if (p.finishTime == null && L.isFinished(p.progress, G.track.length)) {
       p.finishTime = G.raceTime;
+      finishRace();
       G.state = 'finished';
       G.resultTimer = 1.5;
       showBanner('FINISH!', '', 1.6);
@@ -281,6 +363,29 @@
     G.lapTime = G.raceTime - G.lapStart;
     checkPickups();
     checkRivalContact(dt);
+  }
+
+  function finishRace() {
+    updateDerived();
+    if (G.mode === 'cup') {
+      G.standings.forEach(function (r, i) {
+        G.cupPoints[r.name] = (G.cupPoints[r.name] || 0) + L.cupPointsFor(i + 1);
+      });
+      if (G.cupRace >= T.TRACKS.length - 1) {
+        G.cupDone = true;
+        var best = Math.max.apply(null, Object.keys(G.cupPoints).map(function (k) { return G.cupPoints[k]; }));
+        G.stats.cupWon = (G.cupPoints[G.player.name] || 0) >= best;
+      }
+    }
+    G.stats.position = G.position;
+    G.stats.coins = G.coins;
+    G.stats.spins = G.spins;
+    G.stats.itemsUsed = G.itemsUsed;
+    G.newMedals = L.medalsEarned(G.stats).filter(function (id) {
+      return G.medals.indexOf(id) < 0;
+    });
+    G.medals = G.medals.concat(G.newMedals);
+    saveMedals();
   }
 
   function checkPickups() {
@@ -305,7 +410,9 @@
     G.coinsList.forEach(function (coin) {
       if (coin.taken) return;
       var dz = wrapDelta(coin.seg * T.SEG, here, G.track.length);
-      if (Math.abs(dz) < 420 && Math.abs(p.x - coin.x) < 0.32) {
+      var reach = p.magnetTime > 0 ? 2600 : 420;
+      var wide = p.magnetTime > 0 ? 1.1 : 0.32;
+      if (Math.abs(dz) < reach && Math.abs(p.x - coin.x) < wide) {
         coin.taken = true;
         G.coins++;
         if (G.coinSndCd <= 0) { A.coin(); G.coinSndCd = 0.12; }
@@ -319,7 +426,7 @@
       if (peel.owner === p && G.raceTime - peel.born < 1.2) continue;
       if (Math.abs(peel.progress - p.progress) < 380 && Math.abs(p.x - peel.x) < 0.32 && p.spinTime <= 0) {
         G.peels.splice(i, 1);
-        if (p.shieldTime > 0) { showToast('🫧 Shield blocked the peel!'); A.shield(); }
+        if (p.shieldTime > 0 || p.starTime > 0) { showToast('🫧 Shield blocked the peel!'); A.shield(); }
         else spinRacer(p);
       }
     }
@@ -344,6 +451,7 @@
         // just swept past a rival: near-miss combo
         r.closeArmed = false;
         G.combo++; G.comboTimer = 4;
+        if (G.combo > G.stats.bestCombo) G.stats.bestCombo = G.combo;
         A.close();
         showToast('💨 CLOSE! Combo ×' + G.combo);
       }
@@ -364,6 +472,25 @@
       } else {
         var ahead = T.findSegment(G.track.segments, r.progress + 2800);
         var target = MAX_SPEED * r.skill * (1 - Math.min(0.38, Math.abs(ahead.curve) * 0.05));
+        if (r.slowTime > 0) { r.slowTime -= dt; target = Math.min(target, MAX_SPEED * 0.52); }
+        if (r.starTime > 0) { r.starTime -= dt; target = MAX_SPEED * 1.30; }
+        // rivals roll and use items too
+        r.itemCd -= dt;
+        if (r.itemCd <= 0 && r.finishTime == null) {
+          r.itemCd = G.rng.range(11, 24);
+          var rolled = L.rollItem(G.rng, L.positionOf(G.racers, r), G.racers.length);
+          if (rolled === 'bubble') r.shieldTime = 7;
+          else if (rolled === 'star') { r.starTime = 4; }
+          else if (rolled === 'bolt' && p.progress > r.progress && p.shieldTime <= 0 && p.starTime <= 0) {
+            p.slowTime = Math.max(p.slowTime, 1.6);
+            showToast('⚡ ' + r.name + ' zapped you with a Lantern Bolt!');
+          } else if (rolled === 'ink' && p.progress > r.progress && p.progress - r.progress < 9000) {
+            G.inkTime = 2.2;
+            showToast('🦑 ' + r.name + ' splashed ink on you!');
+          } else if (rolled === 'peel') {
+            if (G.peels.length < 9) G.peels.push({ progress: r.progress - 700, x: r.x, owner: r, born: G.raceTime });
+          } else { r.boostTime = Math.max(r.boostTime, rolled === 'rocket' ? 2.6 : 1.8); r.boostTier = rolled === 'rocket' ? 2 : 1; }
+        }
         // rubber band keeps the pack honest but catchable
         var diff = p.progress - r.progress;
         target *= 1 + Math.max(-0.045, Math.min(0.07, diff / 110000));
@@ -409,10 +536,10 @@
         if (peel.owner === r && G.raceTime - peel.born < 1.2) continue;
         if (Math.abs(peel.progress - r.progress) < 380 && Math.abs(r.x - peel.x) < 0.32 && r.spinTime <= 0) {
           G.peels.splice(i, 1);
-          if (r.shieldTime > 0) { /* bubble pops the peel */ }
+          if (r.shieldTime > 0 || r.starTime > 0) { /* bubble pops the peel */ }
           else {
             spinRacer(r);
-            if (peel.owner === p) showToast('🍌 ' + r.name + ' spun on your peel!');
+            if (peel.owner === p) { G.stats.peelHits++; showToast('🍌 ' + r.name + ' spun on your peel!'); }
           }
         }
       }
@@ -464,6 +591,7 @@
         A.countBeep(true);
         var quality = L.startQuality(G.rev);
         if (quality === 'perfect') {
+          G.stats.perfectStart = true;
           G.player.boostTime = 1.7; G.player.boostTier = 1;
           showBanner('GO!', '⭐ Perfect start!', 1.8);
         } else if (quality === 'wheelspin') {
@@ -476,9 +604,11 @@
       syncCamera();
     } else if (G.state === 'race' || G.state === 'finished') {
       G.raceTime += dt;
+      if (G.inkTime > 0) G.inkTime -= dt;
       updatePlayer(dt);
       updateAI(dt);
       updateDerived();
+      if (G.position > G.stats.worstPosition) G.stats.worstPosition = G.position;
       syncCamera();
       A.engine(Math.abs(G.player.speed) / MAX_SPEED, true);
       if (G.state === 'finished') {
@@ -522,7 +652,8 @@
       G.player.steerVisual = 0.4;
       G.coins = 17; G.combo = 3;
       G.raceTime = 38.42; G.lapStart = 26.06; G.lapTime = 12.36; G.bestLap = 15.84;
-      place([[1500, -0.42], [3050, 0.38], [-1250, 0.55], [-2700, -0.5], [-4300, 0.2], [-6100, -0.3], [-8200, -0.12]]);
+      place([[1400, -0.42], [2900, 0.38], [4600, -0.2], [-1200, 0.55], [-2600, -0.5], [-4200, 0.2], [-6000, -0.3], [-8000, -0.12], [-10200, 0.45], [-12600, -0.4], [-15200, 0.1]]);
+      G.stats.bestCombo = 3;
       rivals[0].boostTime = 1; rivals[0].boostTier = 1;
       showBanner('LAP 2', 'Best lap 0:15.84', 99);
       showToast('🌶 Chili Boost — Space to use!', 99);
@@ -538,7 +669,8 @@
       G.player.steerVisual = 0.9;
       G.coins = 31; G.combo = 4;
       G.raceTime = 71.08; G.lapStart = 55.9; G.lapTime = 15.18; G.bestLap = 15.02;
-      place([[1850, 0.30], [-1500, -0.55], [-3300, 0.45], [-5400, -0.25], [-7600, 0.5], [-9800, -0.45], [-11800, -0.2]]);
+      place([[1750, 0.30], [-1450, -0.55], [-3200, 0.45], [-5200, -0.25], [-7400, 0.5], [-9600, -0.45], [-11600, -0.2], [-13800, 0.35], [-16200, -0.5], [-18800, 0.15], [-21600, -0.35]]);
+      G.player.heat = 0.9;
       showBanner('FINAL LAP!', 'One lap to the lanterns — go!', 99);
       for (var i = 0; i < 26; i++) {
         G.particles.push({
@@ -549,16 +681,27 @@
       }
     } else if (name === 'finish') {
       G.state = 'results';
+      G.mode = 'cup'; G.cupRace = 3; G.cupDone = true;
+      G.track = T.buildTrack(3);
+      len = G.track.length;
       G.player.progress = len * 3 + 900;
       G.player.finishTime = 76.42;
       G.raceTime = 76.42; G.bestLap = 15.02; G.lapTime = 15.4;
       G.coins = 38; G.itemsUsed = 6; G.spins = 0;
-      var times = [77.85, 79.30, 80.12, 82.47, 84.03, 86.58, 89.21];
+      var times = [77.85, 79.30, 80.12, 82.47, 84.03, 86.58, 89.21, 91.40, 93.05, 95.62, 98.18];
       rivals.forEach(function (r, i) {
         r.finishTime = times[i];
         r.progress = len * 3 + 900 - (i + 1) * 1400;
         r.x = (i % 2 ? 0.4 : -0.4);
       });
+      // cup points after four races: you take the Lantern Cup
+      G.cupPoints = { You: 52 };
+      rivals.forEach(function (r, i) { G.cupPoints[r.name] = 47 - i * 3; });
+      G.stats = { perfectStart: true, position: 1, superDrifts: 4, coins: 38,
+        bestCombo: 6, peelHits: 2, slipstreams: 3, itemsUsed: 6, spins: 0,
+        worstPosition: 12, cupWon: true };
+      G.medals = L.medalsEarned(G.stats);
+      G.newMedals = G.medals.slice();
       for (var k = 0; k < 110; k++) {
         G.particles.push({
           x: G.rng.range(140, R.W - 140), y: G.rng.range(70, 430),
@@ -588,7 +731,11 @@
       if (e.repeat) return;
       if (e.code === 'Space') useItem();
       if (e.code === 'Enter') {
-        if (G.state === 'title' || G.state === 'results') startRace();
+        if (G.state === 'title') startRace();
+        else if (G.state === 'results') {
+          if (G.mode === 'cup' && !G.cupDone) { G.cupRace++; resetRace(); G.state = 'countdown'; G.countdown = 3.35; }
+          else startRace();
+        }
       }
       if (e.code === 'KeyP') {
         if (G.state === 'race') G.state = 'paused';
@@ -628,14 +775,25 @@
         for (var j = 0; j < buttons.length; j++) {
           if (hit(buttons[j], p)) {
             if (buttons[j].id === 'start') startRace();
-            else { G.difficulty = G.difficulty === 'pro' ? 'casual' : 'pro'; A.click(); resetRace(); }
+            else if (buttons[j].id === 'mode') {
+              G.mode = G.mode === 'cup' ? 'single' : 'cup';
+              G.cupRace = 0; G.cupPoints = {}; G.cupDone = false;
+              A.click(); resetRace();
+            } else if (buttons[j].id === 'track') {
+              G.trackChoice = (G.trackChoice + 1) % T.TRACKS.length;
+              if (G.mode === 'cup') G.mode = 'single';
+              A.click(); resetRace();
+            } else { G.difficulty = G.difficulty === 'pro' ? 'casual' : 'pro'; A.click(); resetRace(); }
             return;
           }
         }
         return;
       }
       if (G.state === 'results') {
-        if (hit(R.resultsButtons()[0], p)) startRace();
+        if (hit(R.resultsButtons(G)[0], p)) {
+          if (G.mode === 'cup' && !G.cupDone) { G.cupRace++; A.click(); resetRace(); G.state = 'countdown'; G.countdown = 3.35; }
+          else startRace();
+        }
         return;
       }
       if (G.state === 'paused') { G.state = 'race'; return; }
@@ -662,6 +820,7 @@
   function boot() {
     var canvas = document.getElementById('game');
     var ctx = canvas.getContext('2d');
+    loadMedals();
     resetRace();
     if (shot) setupShot(shot);
     bindInput(canvas);

@@ -314,24 +314,25 @@
     text(ctx, L.ordinal(G.position), 38, 88, 34, '#ffd166');
     text(ctx, 'of ' + G.racers.length, 118, 90, 19, '#cfd6ff', 'left', 600);
     // standings ticker under it
-    panel(ctx, 18, 122, 232, 8 * 25 + 16, 'rgba(125,249,255,0.4)');
+    panel(ctx, 18, 122, 232, G.standings.length * 21 + 14, 'rgba(125,249,255,0.4)');
     G.standings.forEach(function (r, i) {
-      var y = 122 + 20 + i * 25;
+      var y = 122 + 17 + i * 21;
       if (r === p) {
         ctx.fillStyle = 'rgba(255,209,102,0.20)';
-        global.NM.sprites.rr(ctx, 26, y - 11, 216, 22, 8); ctx.fill();
+        global.NM.sprites.rr(ctx, 26, y - 10, 216, 20, 8); ctx.fill();
       }
       text(ctx, String(i + 1), 40, y, 16, '#cfd6ff', 'center', 700);
       ctx.fillStyle = r.color;
       ctx.beginPath(); ctx.arc(62, y, 7, 0, Math.PI * 2); ctx.fill();
-      text(ctx, r.name, 78, y, 17, r === p ? '#ffd166' : '#fff6ea', 'left', r === p ? 900 : 600);
-      var gap = r === p ? '' : gapText(G, r);
+      text(ctx, r.name, 78, y, 16, r === p ? '#ffd166' : '#fff6ea', 'left', r === p ? 900 : 600);
+      var gap = (r === p || G.state === 'countdown') ? '' : gapText(G, r);
       if (gap) text(ctx, gap, 240, y, 14, '#9fb4ff', 'right', 600);
     });
     // race clock, top centre
     panel(ctx, W / 2 - 150, 16, 300, 74, 'rgba(255,209,102,0.5)');
     text(ctx, 'TIME  ' + L.formatTime(G.raceTime), W / 2, 40, 27, '#ffffff', 'center');
     text(ctx, 'LAP ' + L.formatTime(G.lapTime) + '   BEST ' + L.formatTime(G.bestLap), W / 2, 70, 17, '#7df9ff', 'center', 700);
+    if (G.mode === 'cup') text(ctx, '🏮 LANTERN CUP · RACE ' + (G.cupRace + 1) + '/4', W / 2, 108, 17, '#ffd166', 'center', 900);
     drawMinimap(ctx, G);
     drawSpeedo(ctx, G);
     drawItemSlot(ctx, G);
@@ -364,7 +365,7 @@
   function drawMinimap(ctx, G) {
     var x = W - 222, y = 16, w = 204, h = 168;
     panel(ctx, x, y, w, h, 'rgba(125,249,255,0.45)');
-    text(ctx, 'NIGHT MARKET CIRCUIT', x + w / 2, y + 20, 14, '#7df9ff', 'center', 800);
+    text(ctx, (G.track.name || 'NIGHT MARKET CIRCUIT').toUpperCase(), x + w / 2, y + 20, 13, '#7df9ff', 'center', 800);
     var pts = G.track.minimap;
     var mx = x + 18, my = y + 36, mw = w - 36, mh = h - 52;
     ctx.strokeStyle = 'rgba(207,214,255,0.9)'; ctx.lineWidth = 5; ctx.lineJoin = 'round';
@@ -425,6 +426,16 @@
     text(ctx, '★ ' + G.coins, x + 262, y + 40, 30, '#ffd166', 'left', 900);
     text(ctx, 'coins', x + 262, y + 66, 16, '#cfd6ff', 'left', 600);
     if (G.player.shieldTime > 0) text(ctx, '🫧 shield ' + G.player.shieldTime.toFixed(0) + 's', x + 262, y + 98, 19, '#7df9ff', 'left', 800);
+    else if (G.player.starTime > 0) text(ctx, '⭐ star ' + G.player.starTime.toFixed(0) + 's', x + 262, y + 98, 19, '#ffd166', 'left', 800);
+    else if (G.player.magnetTime > 0) text(ctx, '🧲 magnet ' + G.player.magnetTime.toFixed(0) + 's', x + 262, y + 98, 19, '#ff8a5c', 'left', 800);
+    if (G.player.heat > 0.03) {
+      text(ctx, 'HEAT', x + 262, y + 122, 13, '#ff9f1c', 'left', 900);
+      ctx.fillStyle = 'rgba(255,255,255,0.14)';
+      global.NM.sprites.rr(ctx, x + 308, y + 116, 110, 11, 6); ctx.fill();
+      ctx.fillStyle = G.player.heat >= 0.85 ? '#ff2e4d' : '#ff9f1c';
+      global.NM.sprites.rr(ctx, x + 308, y + 116, Math.max(8, 110 * G.player.heat), 11, 6); ctx.fill();
+    }
+    if (G.slipTimer > 0.15) text(ctx, '🌬 SLIPSTREAM…', W / 2, H - 348, 24, '#7df9ff', 'center', 900);
   }
 
   function drawParticles(ctx, G) {
@@ -478,10 +489,10 @@
     ctx.restore();
     panel(ctx, W / 2 - 430, 318, 860, 42, 'rgba(255,209,102,0.4)');
     text(ctx, 'Hold ↑ / W to rev — keep the needle in the green for a perfect start!', W / 2, 340, 23, '#ffe9b8', 'center', 700);
-    // rev meter
-    var bw = 380, x = W / 2 - bw / 2, y = 434;
-    panel(ctx, x - 16, y - 40, bw + 32, 84, 'rgba(255,209,102,0.55)');
-    text(ctx, 'REV', W / 2, y - 22, 18, '#ffd166', 'center', 900);
+    // rev meter, bottom-left so the 12-kart grid stays fully visible
+    var bw = 340, x = 34, y = H - 222;
+    panel(ctx, x - 16, y - 44, bw + 32, 92, 'rgba(255,209,102,0.55)');
+    text(ctx, 'REV — PERFECT START IN THE GREEN', x + bw / 2, y - 24, 16, '#ffd166', 'center', 900);
     ctx.fillStyle = 'rgba(255,255,255,0.12)';
     global.NM.sprites.rr(ctx, x, y, bw, 26, 13); ctx.fill();
     ctx.fillStyle = 'rgba(46,230,168,0.75)';
@@ -497,9 +508,12 @@
   }
 
   function titleButtons(G) {
+    var trackName = global.NM.track.TRACKS[G.trackChoice].name;
     return [
-      { id: 'start', x: W / 2 - 170, y: 556, w: 340, h: 74, label: '🏁  START RACE' },
-      { id: 'difficulty', x: W / 2 - 170, y: 644, w: 340, h: 48, label: 'Rivals: ' + (G.difficulty === 'pro' ? 'PRO ⭐' : 'CASUAL') }
+      { id: 'start', x: W / 2 - 170, y: 548, w: 340, h: 66, label: '🏁  START RACE' },
+      { id: 'mode', x: W / 2 - 352, y: 628, w: 336, h: 46, label: G.mode === 'cup' ? '🏮 Lantern Cup · 4 races' : 'Single Race' },
+      { id: 'track', x: W / 2 + 16, y: 628, w: 336, h: 46, label: 'Track: ' + trackName },
+      { id: 'difficulty', x: W / 2 - 170, y: 686, w: 340, h: 44, label: 'Rivals: ' + (G.difficulty === 'pro' ? 'PRO ⭐' : 'CASUAL') }
     ];
   }
 
@@ -512,31 +526,37 @@
     ctx.shadowColor = 'rgba(125,249,255,0.95)';
     text(ctx, 'G P', W / 2, 182, 74, '#7df9ff', 'center', 900);
     ctx.restore();
-    text(ctx, '3 laps · 8 karts · chili boosts, bubble shields and banana peels under the lanterns', W / 2, 238, 23, '#ffe9b8', 'center', 700);
+    text(ctx, 'Lantern Cup: 4 tracks · 12 racers · 8 items · slipstream, drift heat, 12 medals', W / 2, 238, 23, '#ffe9b8', 'center', 700);
     // kart colour picker
     text(ctx, 'YOUR KART', W / 2, 292, 19, '#cfd6ff', 'center', 800);
     G.kartColors.forEach(function (c, i) {
       var x = W / 2 + (i - (G.kartColors.length - 1) / 2) * 148;
       if (i === G.colorChoice) {
         ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 4;
-        ctx.beginPath(); ctx.arc(x, 368, 62, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.arc(x, 362, 62, 0, Math.PI * 2); ctx.stroke();
       }
-      global.NM.sprites.drawKart(ctx, x, 424, 118, c.body, { number: 1, helmet: c.helmet, time: G.time });
+      global.NM.sprites.drawKart(ctx, x, 418, 118, c.body, { number: 1, helmet: c.helmet, time: G.time });
+      text(ctx, c.name, x, 436, 17, i === G.colorChoice ? '#ffd166' : '#cfd6ff', 'center', 900);
     });
-    panel(ctx, W / 2 - 330, 448, 660, 92, 'rgba(125,249,255,0.45)');
-    text(ctx, '↑/W drive · ↓/S brake · ←→/AD steer · Shift drift = boost', W / 2, 476, 20, '#fff6ea', 'center', 700);
-    text(ctx, 'Space item · mouse hold steers · P pause · M mute · R reset', W / 2, 508, 20, '#fff6ea', 'center', 700);
+    var kart = G.kartColors[G.colorChoice];
+    text(ctx, kart.name + ' — ' + kart.blurb + ' · SPD ' + kart.speed.toFixed(2) + ' · ACC ' + kart.accel.toFixed(2) + ' · STR ' + kart.steer.toFixed(2), W / 2, 462, 19, '#ffe9b8', 'center', 800);
+    panel(ctx, W / 2 - 380, 478, 760, 56, 'rgba(125,249,255,0.45)');
+    text(ctx, '↑/W drive · ↓/S brake · ←→/AD steer · Shift drift = boost + heat · Space item', W / 2, 498, 19, '#fff6ea', 'center', 700);
+    text(ctx, 'Tuck behind a rival for slipstream · mouse hold steers · P pause · M mute · R reset', W / 2, 522, 19, '#fff6ea', 'center', 700);
     titleButtons(G).forEach(function (b) {
       var hot = b.id === 'start';
       ctx.fillStyle = hot ? '#ff5ca8' : 'rgba(28,18,70,0.9)';
       global.NM.sprites.rr(ctx, b.x, b.y, b.w, b.h, 18); ctx.fill();
       ctx.strokeStyle = hot ? '#ffd166' : '#7df9ff'; ctx.lineWidth = 3; ctx.stroke();
-      text(ctx, b.label, b.x + b.w / 2, b.y + b.h / 2 + 1, hot ? 34 : 24, '#ffffff', 'center', 900);
+      text(ctx, b.label, b.x + b.w / 2, b.y + b.h / 2 + 1, hot ? 32 : 21, '#ffffff', 'center', 900);
     });
   }
 
-  function resultsButtons() {
-    return [{ id: 'again', x: W / 2 - 150, y: 692, w: 300, h: 62, label: '↻  RACE AGAIN' }];
+  function resultsButtons(G) {
+    var label = '↻  RACE AGAIN';
+    if (G && G.mode === 'cup' && !G.cupDone) label = '🏮  NEXT CUP RACE ' + (G.cupRace + 2) + '/4';
+    else if (G && G.mode === 'cup' && G.cupDone) label = '🏮  NEW LANTERN CUP';
+    return [{ id: 'again', x: W / 2 - 190, y: 700, w: 380, h: 58, label: label }];
   }
 
   function drawResults(ctx, G) {
@@ -547,7 +567,8 @@
     var p = G.player;
     ctx.save();
     ctx.shadowColor = 'rgba(255,209,102,0.9)'; ctx.shadowBlur = 24;
-    text(ctx, G.position === 1 ? '🏆 YOU WIN THE NIGHT MARKET GP!' : 'FINISH — ' + L.ordinal(G.position) + ' PLACE', W / 2, 104, 46, '#ffffff', 'center', 900);
+    var cupTitle = G.mode === 'cup' && G.cupDone && G.stats && G.stats.cupWon;
+    text(ctx, cupTitle ? '👑 LANTERN CUP CHAMPION!' : G.position === 1 ? '🏆 YOU WIN THE NIGHT MARKET GP!' : 'FINISH — ' + L.ordinal(G.position) + ' PLACE', W / 2, 104, 46, '#ffffff', 'center', 900);
     ctx.restore();
     text(ctx, 'Time ' + L.formatTime(G.raceTime) + ' · Best lap ' + L.formatTime(G.bestLap) + ' · ★ ' + G.coins + ' coins · ' + G.itemsUsed + ' items used', W / 2, 146, 23, '#7df9ff', 'center', 700);
     // podium: 2nd, 1st, 3rd
@@ -563,20 +584,24 @@
       S.drawKart(ctx, x, baseY - heights[i] - 6, i === 1 ? 168 : 138, r.color, { number: r.number, helmet: r.helmet, time: G.time });
       text(ctx, r.name, x, baseY - heights[i] - (i === 1 ? 150 : 128), 24, r === p ? '#ffd166' : '#fff6ea', 'center', 900);
     });
-    // full standings, right side
-    var sx = 880;
-    text(ctx, 'RESULTS', sx + 110, 196, 22, '#ffd166', 'center', 900);
+    // full standings, right side (12 racers, cup points when in the cup)
+    var sx = 838;
+    text(ctx, G.mode === 'cup' ? 'RESULTS · CUP PTS' : 'RESULTS', sx + 130, 188, 21, '#ffd166', 'center', 900);
     G.standings.forEach(function (r, i) {
-      var y = 232 + i * 40;
+      var y = 218 + i * 31;
       if (r === p) {
         ctx.fillStyle = 'rgba(255,209,102,0.20)';
-        S.rr(ctx, sx - 8, y - 17, 236, 34, 10); ctx.fill();
+        S.rr(ctx, sx - 8, y - 14, 272, 28, 10); ctx.fill();
       }
       text(ctx, L.ordinal(i + 1), sx + 24, y, 20, '#cfd6ff', 'center', 800);
       ctx.fillStyle = r.color;
       ctx.beginPath(); ctx.arc(sx + 58, y, 9, 0, Math.PI * 2); ctx.fill();
       text(ctx, r.name, sx + 76, y, 21, r === p ? '#ffd166' : '#fff6ea', 'left', r === p ? 900 : 600);
-      text(ctx, r.finishTime != null ? L.formatTime(r.finishTime) : '+' + ((G.standings[0].progress - r.progress) / 1000).toFixed(1), sx + 222, y, 17, '#9fb4ff', 'right', 600);
+      var tail = i === 0 && r.finishTime != null ? L.formatTime(r.finishTime)
+        : r.finishTime != null ? '+' + (r.finishTime - G.standings[0].finishTime).toFixed(1) + 's'
+        : '+' + ((G.standings[0].progress - r.progress) / 1000).toFixed(1);
+      if (G.mode === 'cup') tail += '  ·  ' + (G.cupPoints[r.name] || 0) + ' pts';
+      text(ctx, tail, sx + 258, y, 16, '#9fb4ff', 'right', 600);
     });
     // grade medallion
     var grade = L.gradeFor(G.position, G.coins, G.spins);
@@ -585,7 +610,23 @@
     ctx.strokeStyle = '#fff6ea'; ctx.lineWidth = 4; ctx.stroke();
     text(ctx, grade, 196, 254, 62, '#7a4d00', 'center', 900);
     text(ctx, 'GRADE', 196, 326, 17, '#ffd166', 'center', 900);
-    resultsButtons().forEach(function (b) {
+    // medal wall under the podium: all 12, lit when unlocked
+    text(ctx, 'MEDALS ' + G.medals.length + '/12' + (G.newMedals.length ? ' · ' + G.newMedals.length + ' NEW!' : ''), 330, 586, 18, '#ffd166', 'center', 900);
+    L.MEDALS.forEach(function (m, i) {
+      var mx = 176 + i * 56, my = 626;
+      var got = G.medals.indexOf(m.id) >= 0;
+      var fresh = G.newMedals.indexOf(m.id) >= 0;
+      ctx.globalAlpha = got ? 1 : 0.28;
+      ctx.fillStyle = fresh ? '#ffd166' : 'rgba(255,255,255,0.10)';
+      ctx.beginPath(); ctx.arc(mx, my, 24, 0, Math.PI * 2); ctx.fill();
+      if (fresh) { ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3; ctx.stroke(); }
+      text(ctx, m.glyph, mx, my + 1, 25, '#ffffff', 'center');
+      ctx.globalAlpha = 1;
+    });
+    if (G.mode === 'cup') {
+      text(ctx, G.cupDone ? 'Lantern Cup final points — 4 races done' : 'Lantern Cup race ' + (G.cupRace + 1) + ' of 4 · points carry over', 640, 664, 19, '#ffe9b8', 'center', 800);
+    }
+    resultsButtons(G).forEach(function (b) {
       ctx.fillStyle = '#ff5ca8';
       S.rr(ctx, b.x, b.y, b.w, b.h, 16); ctx.fill();
       ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 3; ctx.stroke();
@@ -602,6 +643,14 @@
     if (G.state === 'countdown') drawCountdown(ctx, G);
     if (G.state === 'title') drawTitle(ctx, G);
     if (G.state === 'results') drawResults(ctx, G);
+    if (G.inkTime > 0 && G.state === 'race') {
+      ctx.fillStyle = 'rgba(8,4,24,' + Math.min(0.55, G.inkTime * 0.3) + ')';
+      for (var ii = 0; ii < 9; ii++) {
+        var ix = (ii * 173) % W, iy = (ii * 211) % H;
+        ctx.beginPath(); ctx.arc(ix, iy, 90 + (ii % 3) * 55, 0, Math.PI * 2); ctx.fill();
+      }
+      text(ctx, '🦑 INK!', W / 2, 150, 40, '#c792ff', 'center', 900);
+    }
     if (G.state === 'paused') {
       ctx.fillStyle = 'rgba(10,4,32,0.55)';
       ctx.fillRect(0, 0, W, H);
